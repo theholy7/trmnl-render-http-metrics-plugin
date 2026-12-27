@@ -1,0 +1,144 @@
+<script src="https://trmnl.com/js/highcharts/12.3.0/highcharts.js"></script>
+<script src="https://trmnl.com/js/highcharts/12.3.0/highcharts-more.js"></script>
+<script src="https://trmnl.com/js/highcharts/12.3.0/pattern-fill.js"></script>
+
+{% template range_label %}
+{% case minutes %}
+{% when 30 %}Last 30 min
+{% when 60 %}Last hour
+{% when 240 %}Last 4 hours
+{% when 720 %}Last 12 hours
+{% when 1440 %}Last 24 hours
+{% when 2880 %}Last 2 days
+{% else %}Last 7 days
+{% endcase %}
+{% endtemplate %}
+
+{% template request_count %}
+{% comment %}
+  Render sends one series per status code: { labels: [...], values: [...] }.
+  Adds up the series whose code starts with one of the digits, e.g. "45" = 4xx and 5xx.
+{% endcomment %}
+{% liquid
+  assign count = 0
+  for item in series
+    for label in item.labels
+      if label.field == "statusCode"
+        assign first_digit = label.value | append: "" | slice: 0
+        if digits contains first_digit
+          for point in item.values
+            assign count = count | plus: point.value
+          endfor
+        endif
+      endif
+    endfor
+  endfor
+  echo count | round
+%}
+{% endtemplate %}
+
+{% template request_chart %}
+{% assign chart_id = "requests-" | append_random %}
+<div id="{{ chart_id }}" class="w--full" style="flex: 1; min-height: 0"></div>
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    var id = "{{ chart_id }}";
+    var series = {{ series | json }};
+    var barMs = {{ minutes | times: 2 }} * 1000;
+    var offsetMs = {{ trmnl.user.utc_offset | default: 0 }} * 1000; // show the user's local time
+
+    // One group per colour in the chart: a name, and the first digits of its status codes.
+    // Errors come first, so they sit at the bottom of a stacked bar where they are easiest to see.
+    var groups = {% if filter == "stacked" %}[["5xx", "5"], ["4xx", "4"], ["3xx", "3"], ["2xx", "2"]]{% else %}[["Requests", "{{ digits }}"]]{% endif %};
+
+    function barsFor(digits) {
+      var totals = {};
+      series.forEach(function (item) {
+        var code = item.labels.filter(function (label) { return label.field === "statusCode"; })[0];
+        var wanted = code && digits.indexOf(String(code.value).charAt(0)) >= 0;
+        item.values.forEach(function (point) {
+          // Timestamps mark the end of a bar, so step back half a bar to centre it.
+          var time = Date.parse(point.timestamp) + offsetMs - barMs / 2;
+          totals[time] = (totals[time] || 0) + (wanted ? point.value : 0);
+        });
+      });
+      return Object.keys(totals).map(Number).sort(function (a, b) { return a - b; })
+        .map(function (time) { return [time, totals[time]]; });
+    }
+
+    var tries = 0;
+    (function whenReady() {
+      if (!(window.TRMNLCharts && window.Highcharts)) {
+        if (++tries < 200) setTimeout(whenReady, 50);
+        return;
+      }
+      TRMNLCharts.watch(id, function () {
+        var px = function (value) { return TRMNLPaint.px(value, { el: id }); };
+        return Highcharts.chart(id, TRMNLCharts.merge(TRMNLCharts.options({ el: id }), {
+          chart: { type: "column", height: document.getElementById(id).clientHeight, animation: false },
+          title: { text: null },
+          legend: { enabled: groups.length > 1, margin: 0, padding: 0 },
+          credits: { enabled: false },
+          plotOptions: { column: { animation: false, stacking: "normal", pointRange: barMs, pointPadding: 0.05, groupPadding: 0.05, borderWidth: 0 } },
+          xAxis: { type: "datetime", tickPixelInterval: px(120) },
+          yAxis: { title: { text: null }, min: 0, allowDecimals: false, reversedStacks: false, tickAmount: {{ ticks }} },
+          series: groups.map(function (group, i) {
+            return { name: group[0], data: barsFor(group[1]), color: TRMNLCharts.series(i, groups.length, { el: id }) };
+          })
+        }));
+      });
+    })();
+  });
+</script>
+{% endtemplate %}
+
+{% template requests %}
+{% assign minutes = trmnl.plugin_settings.custom_fields_values.time_range | default: 10080 | plus: 0 %}
+{% assign filter = trmnl.plugin_settings.custom_fields_values.status_filter | default: "all" %}
+{% case filter %}
+{% when "2xx" %}{% assign digits = "2" %}{% assign name = "Successful (2xx)" %}
+{% when "3xx" %}{% assign digits = "3" %}{% assign name = "Redirects (3xx)" %}
+{% when "4xx" %}{% assign digits = "4" %}{% assign name = "Client errors (4xx)" %}
+{% when "5xx" %}{% assign digits = "5" %}{% assign name = "Server errors (5xx)" %}
+{% when "errors" %}{% assign digits = "45" %}{% assign name = "Errors (4xx + 5xx)" %}
+{% else %}{% assign digits = "12345" %}{% assign name = "Requests" %}
+{% endcase %}
+{% capture count %}{% render "request_count", series: series, digits: digits %}{% endcapture %}
+{% assign count = count | strip | plus: 0 %}
+<div class="layout layout--col layout--top gap--small">
+  {% if series.size > 0 %}
+  <div class="grid grid--cols-2 w--full">
+    <div class="item">
+      <div class="content">
+        <span class="value {{ value_size }} value--tnums">{{ count | number_with_delimiter }}</span>
+        <span class="label">{{ name }}</span>
+      </div>
+    </div>
+    <div class="item">
+      <div class="content">
+        {% if digits == "12345" %}
+        {% capture errors %}{% render "request_count", series: series, digits: "5" %}{% endcapture %}
+        <span class="value {{ value_size }} value--tnums">{{ errors | strip | plus: 0 | number_with_delimiter }}</span>
+        <span class="label">Server errors</span>
+        {% else %}
+        {% capture all %}{% render "request_count", series: series, digits: "12345" %}{% endcapture %}
+        {% assign all = all | strip | plus: 0 | at_least: 1 %}
+        <span class="value {{ value_size }} value--tnums">{{ count | times: 100.0 | divided_by: all | round: 1 }}%</span>
+        <span class="label">Of all requests</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% render "request_chart", series: series, minutes: minutes, trmnl: trmnl, ticks: ticks, filter: filter, digits: digits %}
+  {% elsif series %}
+  <span class="title">No requests in this period</span>
+  {% else %}
+  <span class="title">Couldn't load requests</span>
+  <span class="description">{{ error | default: "Check your API key and service ID." | escape }}</span>
+  {% endif %}
+</div>
+<div class="title_bar">
+  <span class="title">Render Requests</span>
+  <span class="instance">{% render "range_label", minutes: minutes %}</span>
+</div>
+{% endtemplate %}

@@ -1,0 +1,77 @@
+# Uploaded to TRMNL by `trmnlp push`, which then replaces this file with TRMNL's copy.
+# If polling_headers comes back empty, put it back: `git diff` will show it.
+---
+name: Render Requests
+description: HTTP requests for a Render service
+strategy: polling
+refresh_interval: 30
+polling_verb: get
+# time_range is in minutes. Render's timestamps mark the END of each bar, so:
+#   bar size = range / 30        -> minutes * 60 / 30 = minutes * 2 seconds
+#   start    = now - 29 bars     -> minutes * 58 seconds, so 30 bars cover the range exactly
+polling_url: 'https://api.render.com/v1/metrics/http-requests?resource={{ service_id | strip }}&aggregateBy=statusCode&resolutionSeconds={{ time_range | times: 2 }}&startTime={% assign lookback = time_range | times: 58 %}{{ "now" | date: "%s" | minus: lookback | date: "%Y-%m-%dT%H:%M:%SZ" }}'
+polling_headers: authorization=Bearer {{ render_api_key | strip }}
+static_data: ''
+no_screen_padding: 'no'
+dark_mode: 'no'
+framework_version: latest
+custom_fields:
+- keyname: about
+  field_type: author_bio
+  name: About This Plugin
+  category: programming,analytics
+  github_url: https://github.com/theholy7
+  learn_more_url: https://joseantunes.tech
+  email_address: me@joseantunes.tech
+  description: >
+    See how much traffic your Render service gets. Render Requests shows the total
+    number of HTTP requests, how many ended in a server error, and a bar chart of
+    when they arrived.
+    <br/><br/>
+    <strong>Show what matters to you.</strong> Count every request, split the bars by
+    status, or look only at successes, redirects or errors.
+    <br/><br/>
+    <strong>Pick your time range.</strong> Choose anything from the last 30 minutes to
+    the last 7 days. The chart always has 30 bars, so it stays easy to read.
+    <br/><br/>
+    <strong>Setup.</strong> Create an API key in your Render account settings, then copy
+    the service ID (it starts with srv-) from your service's dashboard address. It works
+    with web services and static sites. To follow several services, add the plugin once
+    for each.
+    <br/><br/>
+    TRMNL contacts Render directly, so your API key never passes through a server run by
+    the author. This is a community plugin and is not affiliated with Render.
+- keyname: render_api_key
+  field_type: password
+  name: Render API Key
+  description: Create one in Render under Account Settings.
+- keyname: service_id
+  field_type: string
+  name: Service ID
+  description: Find it in the address bar on your service's Render dashboard page.
+  placeholder: srv-xxxxxxxxxxxxxxxxxxxx
+- keyname: time_range
+  field_type: select
+  name: Time Range
+  options:
+  - Last 30 min: 30
+  - Last hour: 60
+  - Last 4 hours: 240
+  - Last 12 hours: 720
+  - Last 24 hours: 1440
+  - Last 2 days: 2880
+  - Last 7 days: 10080
+  default: 10080
+- keyname: status_filter
+  field_type: select
+  name: Requests to Show
+  description: Filter by the status your service answered with.
+  options:
+  - All: all
+  - All, stacked by status: stacked
+  - 2xx (success): 2xx
+  - 3xx (redirects): 3xx
+  - 4xx (client errors): 4xx
+  - 5xx (server errors): 5xx
+  - Errors (4xx and 5xx): errors
+  default: all

@@ -1,0 +1,9 @@
+---
+watch:
+- ".trmnlp.yml"
+- src
+custom_fields:
+  render_api_key: "{{ env.RENDER_API_KEY }}"
+  service_id: "{{ env.RENDER_SERVICE_ID }}"
+  time_range: '1440'
+  status_filter: 4xx

@@ -1,0 +1,12 @@
+# trmnlp build output
+_build/
+
+# trmnlp test --report output
+report/
+
+# macOS
+.DS_Store
+
+# local secrets
+.env
+.env.*
